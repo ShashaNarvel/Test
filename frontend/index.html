@@ -32,7 +32,7 @@
   </div>
 
   <script>
-    const API = 'http://localhost:3000';
+    const API = ''; // served by the backend, same origin
     const $ = (id) => document.getElementById(id);
     let token = localStorage.getItem('token');
 
@@ -54,7 +54,13 @@
         const { username } = await api('/me');
         $('who').textContent = username;
         const { notes } = await api('/notes');
-        $('list').replaceChildren(...notes.map((n) => Object.assign(document.createElement('li'), { textContent: n })));
+        $('list').replaceChildren(...notes.map((n, i) => {
+          const li = Object.assign(document.createElement('li'), { textContent: n + ' ' });
+          const b = Object.assign(document.createElement('button'), { textContent: 'Delete', style: 'width:auto' });
+          b.onclick = () => api('/notes/' + i, 'DELETE').then(show, fail);
+          li.append(b);
+          return li;
+        }));
         $('auth').classList.add('hidden'); $('app').classList.remove('hidden');
       } catch { // no/expired token
         token = null; localStorage.removeItem('token');

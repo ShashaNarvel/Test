@@ -1,10 +1,17 @@
 const http = require('http');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 
-// shortcut: in-memory storage, data is lost on restart; swap for a database when persistence is needed
-const users = new Map();    // username -> { salt, hash }
-const sessions = new Map(); // token -> username
-const notes = new Map();    // username -> [text]
+// shortcut: a JSON file instead of a database, rewritten on every change; fine for a demo, upgrade for real traffic
+const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
+const saved = fs.existsSync(DATA_FILE) ? JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')) : {};
+const users = new Map(Object.entries(saved.users || {}));   // username -> { salt, hash }
+const notes = new Map(Object.entries(saved.notes || {}));   // username -> [text]
+const sessions = new Map();                                 // token -> username (logout on restart)
+const save = () => fs.writeFileSync(DATA_FILE, JSON.stringify({ users: Object.fromEntries(users), notes: Object.fromEntries(notes) }));
+
+const PAGE = path.join(__dirname, '..', 'frontend', 'index.html');
 
 const hash = (pw, salt) => crypto.scryptSync(pw, salt, 64).toString('hex');
 
@@ -12,7 +19,7 @@ const send = (res, code, body) => {
   res.writeHead(code, {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE', 'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   });
   res.end(JSON.stringify(body));
 };
@@ -25,6 +32,10 @@ const readBody = (req) => new Promise((resolve) => {
 
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return send(res, 204, {});
+  if (req.method === 'GET' && req.url === '/') {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    return res.end(fs.readFileSync(PAGE));
+  }
   const body = req.method === 'POST' ? await readBody(req) : {};
   const route = `${req.method} ${req.url}`;
 
@@ -38,6 +49,7 @@ const server = http.createServer(async (req, res) => {
       const salt = crypto.randomBytes(16).toString('hex');
       users.set(username, { salt, hash: hash(password, salt) });
       notes.set(username, []);
+      save();
       return send(res, 201, { message: 'Registered' });
     }
 
@@ -60,7 +72,16 @@ const server = http.createServer(async (req, res) => {
   if (route === 'POST /notes') {
     if (typeof body.text !== 'string' || !body.text.trim()) return send(res, 400, { error: 'Text required' });
     notes.get(user).push(body.text.trim().slice(0, 500));
+    save();
     return send(res, 201, { notes: notes.get(user) });
+  }
+  const del = req.method === 'DELETE' && req.url.match(/^\/notes\/(\d+)$/);
+  if (del) {
+    const list = notes.get(user);
+    if (+del[1] >= list.length) return send(res, 404, { error: 'Not found' });
+    list.splice(+del[1], 1);
+    save();
+    return send(res, 200, { notes: list });
   }
   send(res, 404, { error: 'Not found' });
 });
