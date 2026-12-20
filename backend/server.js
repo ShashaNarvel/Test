@@ -33,8 +33,7 @@ const readBody = (req) => new Promise((resolve) => {
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') return send(res, 204, {});
   if (req.method === 'GET' && req.url === '/') {
-    res.writeHead(200, { 'Content-Type': 'text/html' });
-    return res.end(fs.readFileSync(PAGE));
+    return send(res, 200, { status: 'healthy' });
   }
   const body = req.method === 'POST' ? await readBody(req) : {};
   const route = `${req.method} ${req.url}`;
